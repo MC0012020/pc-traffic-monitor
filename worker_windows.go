@@ -182,23 +182,46 @@ func connectionFlowKey(c Connection) (FlowKey,bool) {
  if local==nil||remote==nil||e!=nil||err!=nil||lp==0||rp==0||(protocol!="udp"&&protocol!="tcp"){return FlowKey{},false}
  return FlowKey{Local:local.String(),Remote:remote.String(),LP:uint16(lp),RP:uint16(rp),UDP:protocol=="udp"},true
 }
-func coreLeg(v FlowDatum,o Owners,matched map[FlowKey]time.Time,apiReady bool) int {
- if coreName(v.Name)||o.core[v.Key.PID] {
-  if apiReady{return -1}
-  return Unknown
- }
- key:=v.Key;key.PID=0
- if apiReady {
-  if _,ok:=matched[key];ok{return -1}
- }
- remote:=net.ParseIP(key.Remote)
- // An exact TCP listener owned by the proxy is an internal leg, not an
- // independent internet connection. Unknown when the API is unavailable.
- if !key.UDP&&remote!=nil&&remote.IsLoopback()&&o.ports[key.RP] {
-  if apiReady{return -1}
-  return Unknown
- }
- return Direct
+func isMihomoFakeIP(ip string) bool {
+	a := net.ParseIP(ip).To4()
+	return a != nil && a[0] == 198 && (a[1] == 18 || a[1] == 19)
+}
+
+func coreLeg(v FlowDatum, o Owners, matched map[FlowKey]time.Time, apiReady, viaClash bool) int {
+	if coreName(v.Name) || o.core[v.Key.PID] {
+		if apiReady {
+			return -1
+		}
+		return Unknown
+	}
+	key := v.Key
+	key.PID = 0
+	if apiReady {
+		if _, ok := matched[key]; ok {
+			return -1
+		}
+	}
+	remote := net.ParseIP(key.Remote)
+	// An exact TCP listener owned by the proxy is an internal leg, not an
+	// independent internet connection. Unknown when the API is unavailable.
+	if !key.UDP && remote != nil && remote.IsLoopback() && o.ports[key.RP] {
+		if apiReady {
+			return -1
+		}
+		return Unknown
+	}
+	// TUN traffic can also appear in ETW as an app-to-Fake-IP flow, or as a
+	// flow routed through a specifically identified Clash/Mihomo adapter.
+	// The live API already accounts for both Proxy and DIRECT connections;
+	// suppress the ETW copy only while that API is fresh. Otherwise retain
+	// the bytes as Unknown rather than mislabeling them as local.
+	if viaClash || (o.coreRunning && isMihomoFakeIP(key.Remote)) {
+		if apiReady {
+			return -1
+		}
+		return Unknown
+	}
+	return Direct
 }
 func runWorker(_ <-chan Settings, updates chan Update, done <-chan struct{}, stopped chan<- struct{}) {
 	defer close(stopped)
@@ -277,10 +300,19 @@ func runWorker(_ <-chan Settings, updates chan Update, done <-chan struct{}, sto
 			flows, etwStatus, lost, overflow := c.snapshot()
 			var local, unclassified Bytes
 			apiReady:=latest.connected&&now.Sub(latest.when)<5*time.Second
+			clashRouteCache := make(map[string]bool)
 			for _, v := range flows {
-				switch coreLeg(v,o,matched,apiReady){
-				case Direct: local=local.add(v.Bytes);addRow(directRows,v.Name,v.Key.Remote,v.Bytes)
-				case Unknown: unclassified=unclassified.add(v.Bytes)
+				viaClash, cached := clashRouteCache[v.Key.Remote]
+				if !cached {
+					viaClash = o.viaVirtual(v.Key.Remote)
+					clashRouteCache[v.Key.Remote] = viaClash
+				}
+				switch coreLeg(v, o, matched, apiReady, viaClash) {
+				case Direct:
+					local = local.add(v.Bytes)
+					addRow(directRows, v.Name, v.Key.Remote, v.Bytes)
+				case Unknown:
+					unclassified = unclassified.add(v.Bytes)
 				}
 			}
 			unclassified=unclassified.add(overflow)
