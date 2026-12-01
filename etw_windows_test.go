@@ -26,15 +26,45 @@ func TestDirectLANAndProxyDedup(t *testing.T) {
  o:=Owners{core:map[uint32]bool{999:true},ports:map[uint16]bool{47999:true},coreRunning:true}
  // A remote UDP endpoint must not disappear simply because its port
  // matches a core port, or the machine also has a VPN.
- if got:=coreLeg(v,o,nil,true);got!=Direct{t.Fatal("LAN UDP incorrectly excluded",got)}
+ if got:=coreLeg(v,o,nil,true,false);got!=Direct{t.Fatal("LAN UDP incorrectly excluded",got)}
  wrong:=remote;wrong.PID=0;wrong.Remote="192.168.1.31"
- if got:=coreLeg(v,o,map[FlowKey]time.Time{wrong:now},true);got!=Direct{t.Fatal("source-only match",got)}
+ if got:=coreLeg(v,o,map[FlowKey]time.Time{wrong:now},true,false);got!=Direct{t.Fatal("source-only match",got)}
  correct:=remote;correct.PID=0
- if got:=coreLeg(v,o,map[FlowKey]time.Time{correct:now},true);got!=-1{t.Fatal("exact match not deduplicated",got)}
- if got:=coreLeg(v,o,map[FlowKey]time.Time{correct:now},false);got!=Direct{t.Fatal("stale API excluded direct traffic",got)}
+ if got:=coreLeg(v,o,map[FlowKey]time.Time{correct:now},true,false);got!=-1{t.Fatal("exact match not deduplicated",got)}
+ if got:=coreLeg(v,o,map[FlowKey]time.Time{correct:now},false,false);got!=Direct{t.Fatal("stale API excluded direct traffic",got)}
  v.Key.PID=999
- if got:=coreLeg(v,o,nil,false);got!=Unknown{t.Fatal("unavailable API silently discarded core traffic",got)}
- if got:=coreLeg(v,o,nil,true);got!=-1{t.Fatal("core double counted",got)}
+ if got:=coreLeg(v,o,nil,false,false);got!=Unknown{t.Fatal("unavailable API silently discarded core traffic",got)}
+ if got:=coreLeg(v,o,nil,true,false);got!=-1{t.Fatal("core double counted",got)}
+}
+
+func TestClashTUNFlowsAreNotCountedTwice(t *testing.T) {
+	o := Owners{core: map[uint32]bool{}, coreRunning: true}
+	v := FlowDatum{
+		Key:  FlowKey{PID: 123, Local: "192.168.1.20", Remote: "198.18.0.37", LP: 50000, RP: 443},
+		Name: "chrome.exe",
+	}
+	if got := coreLeg(v, o, nil, true, false); got != -1 {
+		t.Fatalf("live Clash API must own Fake-IP traffic, got %d", got)
+	}
+	if got := coreLeg(v, o, nil, false, false); got != Unknown {
+		t.Fatalf("Fake-IP traffic without API must remain unknown, got %d", got)
+	}
+
+	// A custom destination routed through the specifically detected
+	// Clash/Mihomo adapter follows the same rule even outside Fake-IP.
+	v.Key.Remote = "203.0.113.8"
+	if got := coreLeg(v, o, nil, true, true); got != -1 {
+		t.Fatalf("live Clash API must own TUN-routed traffic, got %d", got)
+	}
+	if got := coreLeg(v, o, nil, false, true); got != Unknown {
+		t.Fatalf("TUN traffic without API must remain unknown, got %d", got)
+	}
+
+	// An unrelated VPN route is not marked as a Clash route and stays local.
+	o.coreRunning = false
+	if got := coreLeg(v, o, nil, true, false); got != Direct {
+		t.Fatalf("unrelated VPN traffic was incorrectly excluded, got %d", got)
+	}
 }
 
 type trafficProbe struct { name string; localPort, remotePort uint16; udp bool; want Bytes }
