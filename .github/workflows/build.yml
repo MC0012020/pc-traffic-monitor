@@ -53,7 +53,10 @@ jobs:
           $public = $version.Split('.')[0]
           $publicExe = "PcTrafficMonitor_V$public.exe"
           if ($exe -ne $publicExe) { Copy-Item "dist/$exe" "dist/$publicExe" }
-          Compress-Archive -LiteralPath @("dist/$publicExe",'README.md','CHANGELOG.md') -DestinationPath "dist/PcTrafficMonitor_V${public}_Portable.zip" -CompressionLevel Optimal
+          Compress-Archive -LiteralPath @("dist/$exe",'README.md','CHANGELOG.md') -DestinationPath "dist/PcTrafficMonitor_V${version}_Portable.zip" -CompressionLevel Optimal
+          if ($version -ne $public) {
+            Compress-Archive -LiteralPath @("dist/$publicExe",'README.md','CHANGELOG.md') -DestinationPath "dist/PcTrafficMonitor_V${public}_Portable.zip" -CompressionLevel Optimal
+          }
           Copy-Item app.ico,icon_windows_amd64.syso dist/
           $files = Get-ChildItem dist -File | Sort-Object Name
           $files | ForEach-Object { "$((Get-FileHash $_.FullName -Algorithm SHA256).Hash.ToLowerInvariant())  $($_.Name)" } | Set-Content -Encoding ascii dist/SHA256SUMS.txt
@@ -87,7 +90,7 @@ jobs:
           if gh release view "$tag" >/dev/null 2>&1; then
             echo "Release already exists: $tag. Bump VERSION for a new release."
           else
-            gh release create "$tag" dist/*.exe dist/*_Portable.zip dist/SHA256SUMS.txt dist/test-results.txt dist/app.ico dist/icon_windows_amd64.syso --target "$GITHUB_SHA" --title "PcTrafficMonitor V${version%%.*}" --notes-file RELEASE_NOTES.md --prerelease
+            gh release create "$tag" dist/*.exe dist/*_Portable.zip dist/SHA256SUMS.txt dist/test-results.txt dist/app.ico dist/icon_windows_amd64.syso --target "$GITHUB_SHA" --title "PcTrafficMonitor V$version" --notes-file RELEASE_NOTES.md --prerelease
           fi
       - name: Verify current release and clean old versions
         shell: bash

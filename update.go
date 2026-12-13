@@ -15,9 +15,9 @@ var versionText string
 
 func appVersion() string { return strings.TrimSpace(versionText) }
 
-// The public major version is independent of the monotonic update revision.
+// Display the complete embedded update version, not just its major number.
 func displayVersion(s string) string {
- v,ok:=parseVersion(s);if !ok{return "V3"};return fmt.Sprintf("V%d",v[0])
+ v,ok:=parseVersion(s);if !ok{return "V?"};return fmt.Sprintf("V%d.%d.%d",v[0],v[1],v[2])
 }
 
 func parseVersion(s string) ([3]int, bool) {

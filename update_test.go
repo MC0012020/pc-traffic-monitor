@@ -48,8 +48,9 @@ func TestV3ResetAndFutureUpdate(t *testing.T){
 }
 
 func TestPublicVersionAndLegacyUpdate(t *testing.T){
- if displayVersion("3.13.20")!="V3"||displayVersion("v3")!="V3"||displayVersion("4.0.0")!="V4"{t.Fatal("public version")}
- for _,old:=range []string{"3","3.13.16","3.13.19"}{
-  o,e:=versionFileOffer("3.13.20\n",old);if e!=nil||o.Tag!="v3.13.20"||o.Exe.Name!="PcTrafficMonitor_V3.13.20.exe"{t.Fatal(old,o,e)}
+ if displayVersion("3.13.22")!="V3.13.22"||displayVersion("v3.13.22")!="V3.13.22"||displayVersion("v3")!="V3.0.0"||displayVersion("4.0.0")!="V4.0.0"||displayVersion("bad")!="V?"{t.Fatal("full version")}
+ if displayVersion(appVersion())!="V"+appVersion(){t.Fatal("embedded version differs from display",appVersion())}
+ for _,old:=range []string{"3","3.13.16","3.13.19","3.13.21"}{
+  o,e:=versionFileOffer("3.13.22\n",old);if e!=nil||o.Tag!="v3.13.22"||o.Exe.Name!="PcTrafficMonitor_V3.13.22.exe"{t.Fatal(old,o,e)}
  }
 }
