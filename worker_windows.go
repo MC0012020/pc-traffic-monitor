@@ -225,6 +225,10 @@ func coreLeg(v FlowDatum, o Owners, matched map[FlowKey]time.Time, apiReady, via
 }
 func runWorker(_ <-chan Settings, updates chan Update, done <-chan struct{}, stopped chan<- struct{}) {
 	defer close(stopped)
+	httpAPI, httpErr := startMonitorHTTP()
+	if httpAPI != nil {
+		defer httpAPI.close()
+	}
 	c := newCapture()
 	c.start()
 	defer c.stop()
@@ -350,6 +354,34 @@ func runWorker(_ <-chan Settings, updates chan Update, done <-chan struct{}, sto
 				u.Rows[Proxy] = views(proxyRows, proxySec)
 			}
 			u.Rows[Direct] = views(directRows, sec)
+			// Publish an immutable in-memory snapshot before resetting counters.
+			if httpAPI != nil {
+				processes := make(map[string]monitorRate)
+				if u.Connected && proxySec > 0 {
+					for _, v := range proxyRows {
+						addMonitorProcess(processes, v.Name, v.Bytes.Down, v.Bytes.Up, proxySec)
+					}
+				}
+				for _, v := range directRows {
+					addMonitorProcess(processes, v.Name, v.Bytes.Down, v.Bytes.Up, sec)
+				}
+				proxyRate := monitorTrafficValue(delta[Proxy].Down, delta[Proxy].Up, u.Day[Proxy].Down, u.Day[Proxy].Up, proxySec, u.Connected)
+				if !u.Connected && !o.coreRunning && delta[Proxy].sum() == 0 {
+					proxyRate.Rate = &monitorRate{}
+				}
+				httpAPI.latest.Store(&monitorSample{
+					At: now,
+					Traffic: map[string]monitorTraffic{
+						"proxy": proxyRate,
+						"direct": monitorTrafficValue(delta[Direct].Down, delta[Direct].Up, u.Day[Direct].Down, u.Day[Direct].Up, sec, u.LocalReady),
+						"unknown": monitorTrafficValue(delta[Unknown].Down, delta[Unknown].Up, u.Day[Unknown].Down, u.Day[Unknown].Up, sec, u.LocalReady || u.Connected),
+					},
+					Processes: topMonitorProcesses(processes),
+					Status: monitorStatus{LocalReady: u.LocalReady, ProxyConnected: u.Connected, ProxyRunning: o.coreRunning, LostEvents: uint64(lost), Overflow: overflow.sum() > 0},
+				})
+			} else if httpErr != nil {
+				u.Status += " · 本地 API 启动失败"
+			}
 			counts = Counts{}
 			proxySec = 0
 			proxyRows = map[string]FlowDatum{}

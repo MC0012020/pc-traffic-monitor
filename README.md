@@ -31,6 +31,25 @@
 
 仅统计程序运行期间。今日数据保存在 `%LOCALAPPDATA%\PcTrafficMonitorV31\daily.json`，每 5 秒保存；近期连接记录只在内存保留。没有遥测或远程上传功能；更新仅访问公开 GitHub 发布资源。本地 API 密钥只用于本机连接。
 
+## 本地只读 HTTP API（Agent 接入）
+
+程序启动后监听 `127.0.0.1:18765`，每秒采集后发布内存快照，不读取 daily.json。仅接受 GET，请求头必须包含 `X-PcTrafficMonitor-Client: local`。不允许浏览器跨域访问；本机其他进程仍可读取，非身份认证机制。端口被占用时不影响采集，状态栏提示 API 启动失败。
+
+- `/api/traffic`：代理、直连、未归类的上传下载速率（download_bps/upload_bps 单位均为字节/秒）及今日累计字节；不可用的速率为 null。
+- `/api/processes`：最新采样期内按总速率排序的前20个程序（按名称合并），仅程序名及上下行速率，不包含路径、目标地址或密钥。采集异常时可能不完整，以 status 为准。
+- `/api/status`：ETW 采集状态、代理核心运行与接口连接状态、丢失事件、容量超限状态。
+
+响应包含 ok、sampled_at、date、status；首次采样前或快照超过5秒返回 HTTP 503。仅统计已采集到的流量。
+
+PowerShell 测试：
+
+```powershell
+$h = @{'X-PcTrafficMonitor-Client' = 'local'}
+Invoke-RestMethod 'http://127.0.0.1:18765/api/traffic' -Headers $h | ConvertTo-Json -Depth 8
+Invoke-RestMethod 'http://127.0.0.1:18765/api/processes' -Headers $h | ConvertTo-Json -Depth 8
+Invoke-RestMethod 'http://127.0.0.1:18765/api/status' -Headers $h
+```
+
 ## 自行构建
 
 需要 Go 1.23.2、Python 3.12 和 Pillow。图标源程序随仓库提供，编译前生成图标资源。
