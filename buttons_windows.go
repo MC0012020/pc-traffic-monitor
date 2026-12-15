@@ -28,7 +28,7 @@ func initButtonTips() {
 	if buttonTips == 0 {
 		return
 	}
-	for h, label := range map[uintptr]string{topButton: windowTopTip(top),updateButton: "软件更新"} {
+	for h, label := range map[uintptr]string{topButton: windowTopTip(top),menuButton: "设置",updateButton: "软件更新"} {
 		if h == 0 {
 			continue
 		}
@@ -83,4 +83,18 @@ func drawPinIcon(dc uintptr, r rect32, on bool) {
 	gdi.NewProc("SelectObject").Call(dc, old)
 	gdi.NewProc("DeleteObject").Call(pen)
 	runtime.KeepAlive(outline)
+}
+
+// Three horizontal strokes match the neighboring pin/update icons.
+func drawMenuIcon(dc uintptr, r rect32) {
+	x, y := (r.L+r.R)/2, (r.T+r.B)/2
+	pen, _, _ := gdi.NewProc("CreatePen").Call(0, uintptr(mainPx(1)), dark)
+	old, _, _ := gdi.NewProc("SelectObject").Call(dc, pen)
+	for _, dy := range []int{-5,0,5} {
+		yy := y + mainOffset(dy)
+		gdi.NewProc("MoveToEx").Call(dc, uintptr(x-mainOffset(7)), uintptr(yy), 0)
+		gdi.NewProc("LineTo").Call(dc, uintptr(x+mainOffset(7)+1), uintptr(yy))
+	}
+	gdi.NewProc("SelectObject").Call(dc, old)
+	gdi.NewProc("DeleteObject").Call(pen)
 }

@@ -52,20 +52,9 @@ func TestFloatNativeTopAndStableGeometry(t *testing.T) {
  if before!=floatWidth||bounds!=after||style(floatWindow)&8==0{t.Fatal("refresh changed bounds or layer",bounds,after)}
 }
 
- // Verify the native checkbox state without changing the developer's registry.
- func TestStartupCheckboxState(t *testing.T) {
-  runtime.LockOSThread()
-  defer runtime.UnlockOSThread()
-  cls,_:=syscall.UTF16PtrFromString("BUTTON")
-  h,_,_:=createWindow.Call(0,uintptr(unsafe.Pointer(cls)),0,0x80000002,0,0,100,30,0,0,0,0)
-  runtime.KeepAlive(cls)
-  if h==0{t.Fatal("checkbox creation failed")}
-  old:=startButton
-  startButton=h
-  defer func(){startButton=old;user.NewProc("DestroyWindow").Call(h)}()
-  for _,checked:=range []bool{true,false,true}{
-   setStartupCheck(checked)
-   state,_,_:=send.Call(h,0x00F0,0,0) // BM_GETCHECK
-   if (state==1)!=checked{t.Fatal("checkbox state mismatch",state,checked)}
-  }
- }
+// Check the native menu flag without writing to the developer's registry.
+func TestStartupMenuCheck(t *testing.T) {
+	if startupMenuFlags(true)!=0x0008 || startupMenuFlags(false)!=0 {
+		t.Fatal("startup menu check state")
+	}
+}

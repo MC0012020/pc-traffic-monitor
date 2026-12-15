@@ -199,7 +199,8 @@ func startUpdate(){
 }
 func updateButtonState(){
  if updateButton==0{return}
- visible(updateButton,updateOffer.Tag!="")
+ visible(updateButton,updateOffer.Tag!=""||updateBusy)
+ w,_:=clientSize();layoutHeader(w)
  tip:="更新至 "+displayVersion(updateOffer.Tag)+" 最新版"
  if updateBusy{tip="正在下载更新…"}
  updateButtonTip(updateButton,tip)

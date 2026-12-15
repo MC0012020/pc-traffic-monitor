@@ -115,3 +115,16 @@ func windowTopStyle(base uintptr,on bool)uintptr{
 func windowTopTip(on bool)string{
  if on{return "取消置顶"};return "置顶"
 }
+
+// Right-align visible header icons without reserving hidden update space.
+func headerPositions(width, scale int, showUpdate bool) (statusWidth, menuX, pinX, updateX int) {
+	p := func(v int) int { return floatScaled(v, scale) }
+	button, gap := p(40), p(6)
+	pinX = width - p(17) - button
+	menuX = pinX - gap - button
+	updateX = menuX - gap - button
+	first := menuX
+	if showUpdate { first = updateX }
+	statusWidth = max(1, first - p(16) - p(8))
+	return
+}

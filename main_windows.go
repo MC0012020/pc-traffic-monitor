@@ -24,7 +24,7 @@ var setPos = user.NewProc("SetWindowPos")
 var showWindow = user.NewProc("ShowWindow")
 var module = kernel.NewProc("GetModuleHandleW")
 var instance, mainWindow, font, largeFont uintptr
-var status, rates, daily, monthly, quotaLine, detail, adapter, addrEdit, secretEdit, quotaEdit, startButton uintptr
+var status, rates, daily, monthly, quotaLine, detail, adapter, addrEdit, secretEdit, quotaEdit, menuButton uintptr
 var trayIcon, taskbarCreated uintptr
 var trayReady bool
 var currentDisplay = displayFull
@@ -121,6 +121,7 @@ const (
 	idApply          = 101
 	idTop            = 102
 	idStart          = 104
+	idMenu           = 106
 	idFolder         = 105
 	idTrayOpen       = 201
 	idTrayExit       = 202
@@ -215,6 +216,18 @@ func moveControl(h uintptr, x, y, w, height int) {
 	}
 	setPos.Call(h, 0, uintptr(x), uintptr(y), uintptr(w), uintptr(height), 0x0004|0x0010)
 }
+func layoutHeader(w int) {
+	if !layoutReady || w < 1 { return }
+	p := mainPx
+	statusW, menuX, pinX, updateX := headerPositions(w, mainScale, cachedVisible[updateButton])
+	moveControl(status,p(16),p(headerY),statusW,p(headerH))
+	moveControl(topButton,pinX,p(headerY),p(40),p(headerH))
+	moveControl(menuButton,menuX,p(headerY),p(40),p(headerH))
+	if cachedVisible[updateButton] {
+		moveControl(updateButton,updateX,p(headerY),p(40),p(headerH))
+	}
+}
+
 func layoutWindow() {
 	if !layoutReady {
 		return
@@ -224,10 +237,7 @@ func layoutWindow() {
 		return
 	}
 	p:=mainPx
-	moveControl(status,p(16),p(headerY),w-p(231),p(headerH))
-	moveControl(startButton,w-p(205),p(headerY),p(96),p(headerH))
-	moveControl(topButton,w-p(57),p(headerY),p(40),p(headerH))
-	moveControl(updateButton,w-p(103),p(headerY),p(40),p(headerH))
+	layoutHeader(w)
 	moveControl(horizontalLine,p(16),p(45),w-p(32),p(1))
 	moveControl(verticalLine,w/2,p(59),p(1),p(105))
 	for i:=0;i<2;i++{
@@ -279,13 +289,12 @@ func initControls() {
 	smallFont = makeFont(mainPx(13), 400)
 	floatFont = makeFontQuality(17, 600, 4)
 	floatDayFont = makeFontQuality(12, 700, 4)
-	// Keep status, startup checkbox and header buttons on the same centerline.
-	status = ctrl("STATIC", "正在启动 Windows 网络采集…", 0x4280, 16, headerY, 473, headerH, 0, smallFont)
-	startButton = ctrl("BUTTON", "开机启动", wsTabstop|0x00000002, 499, headerY, 96, headerH, idStart, smallFont) // BS_CHECKBOX
-	updateStart()
+	// Compact header controls use the same owner-drawn style.
+	status = ctrl("STATIC", "正在启动 Windows 网络采集…", 0x4280, 16, headerY, 576, headerH, 0, smallFont)
+	menuButton = btn("菜单", 601, headerY, 40, headerH, idMenu)
 	colors[status] = muted
 	topButton = btn("置顶", 647, 10, 40, 29, idTop)
-	updateButton = btn("更新", 601, 10, 40, 29, idUpdate)
+	updateButton = btn("更新", 555, 10, 40, 29, idUpdate)
 	visible(updateButton, false)
 	horizontalLine = block(16, 45, 672, 1, lineBrush)
 	verticalLine = block(352, 59, 1, 105, lineBrush)
@@ -333,8 +342,7 @@ func syncMainScale(){
  mainScale=scale
  font,largeFont,numberFont,smallFont=next[0],next[1],next[2],next[3]
  send.Call(status,wmSetFont,smallFont,0)
-  send.Call(startButton,wmSetFont,smallFont,0)
- for _,v:=range []uintptr{topButton,updateButton,horizontalLine,verticalLine}{if v!=0{send.Call(v,wmSetFont,font,0)}}
+ for _,v:=range []uintptr{topButton,menuButton,updateButton,horizontalLine,verticalLine}{if v!=0{send.Call(v,wmSetFont,font,0)}}
  for _,a:=range metricLabels{for i,v:=range a{if v!=0{f:=font;switch i{case 1:f=numberFont;case 3:f=smallFont;case 4:f=largeFont};send.Call(v,wmSetFont,f,0)}}}
  for _,v:=range tableControls{send.Call(v,wmSetFont,font,0)}
  rescaleConnectionTable(oldScale)
@@ -442,17 +450,26 @@ func startup() bool {
 	r, _, _ := adv.NewProc("RegQueryValueExW").Call(uintptr(h), uintptr(unsafe.Pointer(p)), 0, 0, 0, uintptr(unsafe.Pointer(new(uint32))))
 	return r == 0
 }
-func setStartupCheck(checked bool) {
-	if startButton == 0 { return }
-	var state uintptr
-	if checked { state = 1 }
-	send.Call(startButton, 0x00F1, state, 0) // BM_SETCHECK
+func startupMenuFlags(checked bool) uintptr {
+	if checked { return 0x0008 } // MF_CHECKED
+	return 0
 }
-func updateStart() {
-	setStartupCheck(startup())
+
+func showSettingsMenu() {
+	hideButtonTip()
+	menu, _, _ := user.NewProc("CreatePopupMenu").Call()
+	if menu == 0 { return }
+	defer user.NewProc("DestroyMenu").Call(menu)
+	label, _ := syscall.UTF16PtrFromString("开机启动")
+	user.NewProc("AppendMenuW").Call(menu, startupMenuFlags(startup()), idStart, uintptr(unsafe.Pointer(label)))
+	runtime.KeepAlive(label)
+	var r rect32
+	if ok, _, _ := user.NewProc("GetWindowRect").Call(menuButton, uintptr(unsafe.Pointer(&r))); ok == 0 { return }
+	cmd, _, _ := user.NewProc("TrackPopupMenu").Call(menu, 0x010A, uintptr(r.R), uintptr(r.B), 0, mainWindow, 0)
+	if cmd == idStart { toggleStart() }
 }
+
 func toggleStart() {
-	defer updateStart() // Reflect the actual registry state even if a write fails.
 	on := startup()
 	h, e := registry(true)
 	if e != nil {
@@ -555,7 +572,7 @@ func changeDisplay(action displayAction) {
 }
 func restoreTray() { changeDisplay(actionOpen) }
 
-// Tray menu is the only context menu. Minimize the main window for background mode.
+// Tray menu is separate from the main window settings menu.
 func trayContextMenu() {
 	menu, _, _ := user.NewProc("CreatePopupMenu").Call()
 	if menu == 0 {
@@ -672,6 +689,7 @@ func wndProc(h uintptr, m uint32, w, l uintptr) uintptr {
 			return 1
 		}
 		if d.Hwnd==topButton{drawPinIcon(d.DC,r,top);return 1}
+		if d.Hwnd==menuButton{drawMenuIcon(d.DC,r);return 1}
 		gdi.NewProc("SetBkMode").Call(d.DC, 1)
 		gdi.NewProc("SetTextColor").Call(d.DC, dark)
 		oldFont, _, _ := gdi.NewProc("SelectObject").Call(d.DC, font)
@@ -708,6 +726,8 @@ func wndProc(h uintptr, m uint32, w, l uintptr) uintptr {
 			startUpdate()
 		case idTop:
 			toggleTop()
+		case idMenu:
+			showSettingsMenu()
 		case idStart:
 			toggleStart()
 		case idFolder:

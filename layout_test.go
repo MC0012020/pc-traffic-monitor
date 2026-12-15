@@ -112,3 +112,16 @@ func TestDefaultTopStyle(t *testing.T){
  if windowTopStyle(8,false)!=0||windowTopStyle(0x08000088,false)!=0x08000080{t.Fatal("unpin changes unrelated window styles")}
  if windowTopTip(true)!="取消置顶"||windowTopTip(false)!="置顶"{t.Fatal("pin tooltip mismatch")}
 }
+
+func TestHeaderPositions(t *testing.T) {
+	for _, scale := range []int{100,133,200} {
+		p := func(v int) int { return floatScaled(v,scale) }
+		for _, width := range []int{p(600),p(704),p(1000)} {
+			s,m,pin,u:=headerPositions(width,scale,false)
+			s2,m2,pin2,u2:=headerPositions(width,scale,true)
+			if m2!=m||pin2!=pin||u2!=u||pin-m!=p(40)+p(6)||m-u!=p(40)+p(6) { t.Fatal("icon spacing",scale,width) }
+			if s-s2!=p(40)+p(6)||p(16)+s+p(8)!=m||p(16)+s2+p(8)!=u||s2<=0 { t.Fatal("status width",scale,width,s,s2) }
+			if pin+p(40)!=width-p(17) { t.Fatal("right margin",scale,width) }
+		}
+	}
+}
