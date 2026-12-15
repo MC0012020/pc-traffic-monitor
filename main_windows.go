@@ -455,7 +455,47 @@ func startupMenuFlags(checked bool) uintptr {
 	return 0
 }
 
+// Native menus run a nested message loop. Consume the second press on the
+// opening button before Windows can dismiss the menu and replay that press.
+var settingsMenuOpen, settingsMenuDismissed bool
+var settingsMenuHook uintptr
+var settingsMenuHookCallback = syscall.NewCallback(settingsMenuHookProc)
+
+func settingsMenuDismissClick(code int32, m *message, r rect32) bool {
+	return code == 2 && m != nil && (m.Message == 0x0201 || m.Message == 0x0203) &&
+		m.Pt.X >= r.L && m.Pt.X < r.R && m.Pt.Y >= r.T && m.Pt.Y < r.B
+}
+
+func settingsMenuHookProc(code int32, w, l uintptr) uintptr {
+	if settingsMenuOpen && code == 2 && l != 0 {
+		var r rect32
+		if ok, _, _ := user.NewProc("GetWindowRect").Call(menuButton, uintptr(unsafe.Pointer(&r))); ok != 0 &&
+			settingsMenuDismissClick(code, (*message)(unsafe.Pointer(l)), r) {
+			settingsMenuDismissed = true
+			user.NewProc("EndMenu").Call()
+			return 1
+		}
+	}
+	v, _, _ := user.NewProc("CallNextHookEx").Call(settingsMenuHook, uintptr(code), w, l)
+	return v
+}
+
+// If the native loop requeues the dismissing press, discard only that button's
+// queued down message. Do not discard clicks on any other control.
+func discardMenuDismissPress(button uintptr) {
+	var m message
+	peek := user.NewProc("PeekMessageW")
+	if ok, _, _ := peek.Call(uintptr(unsafe.Pointer(&m)), button, 0x0201, 0x0203, 0); ok != 0 &&
+		(m.Message == 0x0201 || m.Message == 0x0203) {
+		peek.Call(uintptr(unsafe.Pointer(&m)), button, uintptr(m.Message), uintptr(m.Message), 1)
+	}
+}
+
 func showSettingsMenu() {
+	if settingsMenuOpen {
+		user.NewProc("EndMenu").Call()
+		return
+	}
 	hideButtonTip()
 	menu, _, _ := user.NewProc("CreatePopupMenu").Call()
 	if menu == 0 { return }
@@ -465,7 +505,21 @@ func showSettingsMenu() {
 	runtime.KeepAlive(label)
 	var r rect32
 	if ok, _, _ := user.NewProc("GetWindowRect").Call(menuButton, uintptr(unsafe.Pointer(&r))); ok == 0 { return }
+	// WH_MSGFILTER is local to the UI thread and exists only while this menu is open.
+	thread, _, _ := kernel.NewProc("GetCurrentThreadId").Call()
+	settingsMenuOpen, settingsMenuDismissed = true, false
+	settingsMenuHook, _, _ = user.NewProc("SetWindowsHookExW").Call(^uintptr(0), settingsMenuHookCallback, 0, thread)
+	user.NewProc("InvalidateRect").Call(menuButton, 0, 1)
 	cmd, _, _ := user.NewProc("TrackPopupMenu").Call(menu, 0x010A, uintptr(r.R), uintptr(r.B), 0, mainWindow, 0)
+	if settingsMenuHook != 0 {
+		user.NewProc("UnhookWindowsHookEx").Call(settingsMenuHook)
+		settingsMenuHook = 0
+	}
+	settingsMenuOpen = false
+	user.NewProc("InvalidateRect").Call(menuButton, 0, 1)
+	if cmd == 0 && !settingsMenuDismissed {
+		discardMenuDismissPress(menuButton)
+	}
 	if cmd == idStart { toggleStart() }
 }
 
@@ -674,7 +728,7 @@ func wndProc(h uintptr, m uint32, w, l uintptr) uintptr {
 		if d.Hwnd == updateButton || (d.Hwnd==topButton && top) {
 			fill = updateActiveBrush
 		}
-		if d.State&1 != 0 {
+		if d.State&1 != 0 || (d.Hwnd == menuButton && settingsMenuOpen) {
 			fill = lineBrush
 		}
 		user.NewProc("FillRect").Call(d.DC, uintptr(unsafe.Pointer(&r)), whiteBrush)

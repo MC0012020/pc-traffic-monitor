@@ -58,3 +58,50 @@ func TestStartupMenuCheck(t *testing.T) {
 		t.Fatal("startup menu check state")
 	}
 }
+
+func TestSettingsMenuDismissClick(t *testing.T) {
+	r := rect32{L: -50, T: 20, R: -10, B: 49}
+	for _, c := range []struct{
+		code int32
+		msg uint32
+		x, y int32
+		want bool
+	}{
+		{2, 0x0201, -30, 30, true},
+		{2, 0x0203, -50, 20, true},
+		{2, 0x0202, -30, 30, false},
+		{2, 0x0201, -10, 30, false},
+		{2, 0x0201, -30, 49, false},
+		{2, 0x0201, -51, 30, false},
+		{0, 0x0201, -30, 30, false},
+		{2, 0x0100, -30, 30, false},
+	} {
+		m := message{Message: c.msg, Pt: point{c.x, c.y}}
+		if got := settingsMenuDismissClick(c.code, &m, r); got != c.want {
+			t.Fatalf("dismiss case %+v: got %v", c, got)
+		}
+	}
+	if settingsMenuDismissClick(2, nil, r) { t.Fatal("nil message accepted") }
+}
+
+func TestDiscardMenuDismissPress(t *testing.T) {
+	runtime.LockOSThread()
+	defer runtime.UnlockOSThread()
+	cls, _ := syscall.UTF16PtrFromString("BUTTON")
+	button, _, _ := createWindow.Call(0, uintptr(unsafe.Pointer(cls)), 0, 0x80000000, 0, 0, 40, 30, 0, 0, 0, 0)
+	runtime.KeepAlive(cls)
+	if button == 0 { t.Fatal("test button creation failed") }
+	defer user.NewProc("DestroyWindow").Call(button)
+	post := user.NewProc("PostMessageW")
+	peek := user.NewProc("PeekMessageW")
+	post.Call(button, 0x0201, 0, 0)
+	post.Call(button, 0x0202, 0, 0)
+	discardMenuDismissPress(button)
+	var m message
+	if ok, _, _ := peek.Call(uintptr(unsafe.Pointer(&m)), button, 0x0201, 0x0201, 1); ok != 0 {
+		t.Fatal("dismissing press replay was not removed")
+	}
+	if ok, _, _ := peek.Call(uintptr(unsafe.Pointer(&m)), button, 0x0202, 0x0202, 1); ok == 0 {
+		t.Fatal("release should remain queued")
+	}
+}
