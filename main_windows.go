@@ -224,7 +224,8 @@ func layoutWindow() {
 		return
 	}
 	p:=mainPx
-	moveControl(status,p(16),p(headerY),w-p(126),p(headerH))
+	moveControl(status,p(16),p(headerY),w-p(231),p(headerH))
+	moveControl(startButton,w-p(205),p(headerY),p(96),p(headerH))
 	moveControl(topButton,w-p(57),p(headerY),p(40),p(headerH))
 	moveControl(updateButton,w-p(103),p(headerY),p(40),p(headerH))
 	moveControl(horizontalLine,p(16),p(45),w-p(32),p(1))
@@ -277,9 +278,11 @@ func initControls() {
 	numberFont = makeFont(mainPx(30), 700)
 	smallFont = makeFont(mainPx(13), 400)
 	floatFont = makeFontQuality(17, 600, 4)
-	floatDayFont = makeFontQuality(12, 500, 4)
-	// Keep status and both header buttons on the same vertical centerline.
-	status = ctrl("STATIC", "正在启动 Windows 网络采集…", 0x4280, 16, headerY, 576, headerH, 0, smallFont)
+	floatDayFont = makeFontQuality(12, 700, 4)
+	// Keep status, startup checkbox and header buttons on the same centerline.
+	status = ctrl("STATIC", "正在启动 Windows 网络采集…", 0x4280, 16, headerY, 473, headerH, 0, smallFont)
+	startButton = ctrl("BUTTON", "开机启动", wsTabstop|0x00000002, 499, headerY, 96, headerH, idStart, smallFont) // BS_CHECKBOX
+	updateStart()
 	colors[status] = muted
 	topButton = btn("置顶", 647, 10, 40, 29, idTop)
 	updateButton = btn("更新", 601, 10, 40, 29, idUpdate)
@@ -330,6 +333,7 @@ func syncMainScale(){
  mainScale=scale
  font,largeFont,numberFont,smallFont=next[0],next[1],next[2],next[3]
  send.Call(status,wmSetFont,smallFont,0)
+  send.Call(startButton,wmSetFont,smallFont,0)
  for _,v:=range []uintptr{topButton,updateButton,horizontalLine,verticalLine}{if v!=0{send.Call(v,wmSetFont,font,0)}}
  for _,a:=range metricLabels{for i,v:=range a{if v!=0{f:=font;switch i{case 1:f=numberFont;case 3:f=smallFont;case 4:f=largeFont};send.Call(v,wmSetFont,f,0)}}}
  for _,v:=range tableControls{send.Call(v,wmSetFont,font,0)}
@@ -438,14 +442,17 @@ func startup() bool {
 	r, _, _ := adv.NewProc("RegQueryValueExW").Call(uintptr(h), uintptr(unsafe.Pointer(p)), 0, 0, 0, uintptr(unsafe.Pointer(new(uint32))))
 	return r == 0
 }
+func setStartupCheck(checked bool) {
+	if startButton == 0 { return }
+	var state uintptr
+	if checked { state = 1 }
+	send.Call(startButton, 0x00F1, state, 0) // BM_SETCHECK
+}
 func updateStart() {
-	if startup() {
-		text(startButton, "关闭开机自启")
-	} else {
-		text(startButton, "开启开机自启")
-	}
+	setStartupCheck(startup())
 }
 func toggleStart() {
+	defer updateStart() // Reflect the actual registry state even if a write fails.
 	on := startup()
 	h, e := registry(true)
 	if e != nil {
@@ -470,7 +477,6 @@ func toggleStart() {
 	if r != 0 {
 		msg(fmt.Sprint("无法设置开机自启：", syscall.Errno(r)))
 	}
-	updateStart()
 }
 func openFolder() {
 	p := filepath.Dir(dataPath())

@@ -57,7 +57,7 @@ func minTableHeight(header, row int) int {
 	return header + minVisibleRows*row + tableBottomMargin
 }
 
-// The capsule is sized from the two measured text extents, not fixed columns.
+// Header and compact capsule geometry at the 1080p baseline.
 const headerY, headerH = 10, 29
 const connectionTableY = 185
 const connectionTableInset = connectionTableY + 13
@@ -67,6 +67,7 @@ const floatSpeedY, floatSpeedH = 4, 24
 const floatDayY, floatDayH = 28, 16
 const floatPadding = 9
 const floatGap = 8
+const floatCellWidth = 100
 
 // Resolution scaling is relative to Full HD, independent of screen orientation.
 // Cap at 200% to preserve the compact capsule on very large displays.
@@ -86,6 +87,10 @@ func floatDimensionsScaled(left,right,percent int)(width,divider,rightX int){
  rightX=divider+floatScaled(1,percent)+gap
  width=rightX+right+padding
  return
+}
+func fixedFloatDimensions(scale int)(width,divider,rightX int){
+ cell:=floatScaled(floatCellWidth,scale)
+ return floatDimensionsScaled(cell,cell,scale)
 }
 func dragExceeded(dx, dy int32) bool { return dx > 4 || dx < -4 || dy > 4 || dy < -4 }
 

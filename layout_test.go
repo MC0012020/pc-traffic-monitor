@@ -58,6 +58,15 @@ func TestFloatDimensions(t *testing.T) {
 	}
 }
 
+func TestFixedFloatDimensions(t *testing.T){
+ for _,tc:=range []struct{scale,width int}{{100,235},{133,313},{200,470}}{
+  w,d,r:=fixedFloatDimensions(tc.scale)
+  p,g:=floatScaled(floatPadding,tc.scale),floatScaled(floatGap,tc.scale)
+  cell:=floatScaled(floatCellWidth,tc.scale)
+  if w!=tc.width||d-g-p!=cell||w-r-p!=cell{t.Fatal(tc,w,d,r)}
+ }
+}
+
 func TestCompactHeaderAndFloatRows(t *testing.T) {
 	if headerY+headerH >= 45 || connectionTableInset-connectionTableY != 13 { t.Fatal("header or table spacing") }
 	if floatSpeedY+floatSpeedH > floatDayY || floatDayY+floatDayH > floatHeight-4 { t.Fatal("floating rows overlap or clip") }

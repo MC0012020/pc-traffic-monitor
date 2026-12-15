@@ -65,7 +65,7 @@ func syncFloatScale(m uintptr) bool {
  scale:=floatResolutionScale(int(mi.Monitor.R-mi.Monitor.L),int(mi.Monitor.B-mi.Monitor.T))
  if scale==floatScale{return false}
  speed:=makeFontQuality(floatScaled(17,scale),600,4)
- day:=makeFontQuality(floatScaled(12,scale),500,4)
+ day:=makeFontQuality(floatScaled(12,scale),700,4)
  if speed==0||day==0{
   if speed!=0{gdi.NewProc("DeleteObject").Call(speed)}
   if day!=0{gdi.NewProc("DeleteObject").Call(day)}
@@ -80,27 +80,9 @@ func syncFloatScale(m uintptr) bool {
 func clampPoint(p point, w, h int, area rect32) point {
 	return point{max(area.L, min(p.X, area.R-int32(w))), max(area.T, min(p.Y, area.B-int32(h)))}
 }
-func floatMeasure(dc uintptr, s string) int {
-	var size point
-	v, _ := syscall.UTF16FromString(s)
-	gdi.NewProc("GetTextExtentPoint32W").Call(dc, uintptr(unsafe.Pointer(&v[0])), uintptr(len(v)-1), uintptr(unsafe.Pointer(&size)))
-	runtime.KeepAlive(v)
-	return max(1, int(size.X)) + 1
-}
-// Measure a reserved symmetric column once per display scale, not per sample.
-// Typical B through TB values fit without changing the capsule's geometry.
+// Fixed symmetric columns; only display scaling can change the width.
 func measureFloat() {
- dc,_,_:=user.NewProc("GetDC").Call(mainWindow)
- cell:=floatPx(116)
- if dc!=0{
-  old,_,_:=gdi.NewProc("SelectObject").Call(dc,floatFont)
-  for _,sample:=range []string{"1024 B/s","8888.88 KB/s","8888.88 MB/s","8888.88 GB/s","8888.88 TB/s"}{cell=max(cell,floatMeasure(dc,sample)+floatPx(4))}
-  gdi.NewProc("SelectObject").Call(dc,floatDayFont)
-  for _,sample:=range []string{"8888.88 KB","8888.88 MB","8888.88 GB","8888.88 TB"}{cell=max(cell,floatMeasure(dc,sample)+floatPx(4))}
-  gdi.NewProc("SelectObject").Call(dc,old)
-  user.NewProc("ReleaseDC").Call(mainWindow,dc)
- }
- floatWidth,floatDivider,floatRightX=floatDimensionsScaled(cell,cell,floatScale)
+	floatWidth,floatDivider,floatRightX=fixedFloatDimensions(floatScale)
 }
 func floatPlace() {
  if floatWindow==0{return}
@@ -212,7 +194,7 @@ func floatText(dc uintptr, s string, x, y, w, h int, f, c uintptr) {
 	gdi.NewProc("SetTextColor").Call(dc, c)
 	old, _, _ := gdi.NewProc("SelectObject").Call(dc, f)
 	v, _ := syscall.UTF16PtrFromString(s)
-	user.NewProc("DrawTextW").Call(dc, uintptr(unsafe.Pointer(v)), ^uintptr(0), uintptr(unsafe.Pointer(&r)), 0x8824) // DT_END_ELLIPSIS for exceptional oversized values
+	user.NewProc("DrawTextW").Call(dc, uintptr(unsafe.Pointer(v)), ^uintptr(0), uintptr(unsafe.Pointer(&r)), 0x0824) // DT_NOPREFIX | DT_SINGLELINE | DT_VCENTER; clip at the column edge
 	gdi.NewProc("SelectObject").Call(dc, old)
 	runtime.KeepAlive(v)
 }
