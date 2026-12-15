@@ -121,7 +121,7 @@ const (
 	idApply          = 101
 	idTop            = 102
 	idStart          = 104
-	idMenu           = 106
+	idMenu           = 301
 	idFolder         = 105
 	idTrayOpen       = 201
 	idTrayExit       = 202
