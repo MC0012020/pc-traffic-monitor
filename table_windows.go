@@ -167,12 +167,15 @@ func releaseConnectionTable() {
 	}
 }
 func setCell(i, j int, s string, insert bool) {
+	setListCell(connectionTable, i, j, s, insert)
+}
+func setListCell(table uintptr, i, j int, s string, insert bool) {
 	p, _ := syscall.UTF16PtrFromString(s)
 	v := lvItem{Mask: 1, Item: int32(i), SubItem: int32(j), Text: p}
 	if insert {
-		send.Call(connectionTable, 0x104d, 0, uintptr(unsafe.Pointer(&v)))
+		send.Call(table, 0x104d, 0, uintptr(unsafe.Pointer(&v)))
 	} else {
-		send.Call(connectionTable, 0x1074, uintptr(i), uintptr(unsafe.Pointer(&v)))
+		send.Call(table, 0x1074, uintptr(i), uintptr(unsafe.Pointer(&v)))
 	}
 	runtime.KeepAlive(p)
 }

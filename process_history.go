@@ -31,6 +31,10 @@ func appName(name string) string {
 
 // Copy on write keeps published snapshots immutable even after a clock change.
 func (l *Ledger) recordApps(now time.Time, delta Counts, proxy, direct map[string]FlowDatum) {
+	l.addSample(now, appSample(now, delta, proxy, direct))
+}
+
+func (l *Ledger) addSample(now time.Time, sample processDay) {
 	if l.Apps == nil {
 		l.Apps = make(processHistory)
 	}
@@ -47,8 +51,29 @@ func (l *Ledger) recordApps(now time.Time, delta Counts, proxy, direct map[strin
 	} else {
 		d.Apps = maps.Clone(d.Apps)
 	}
-	d.Last = now
-	d.Samples++
+	d.merge(sample)
+	l.Apps[today] = d
+}
+
+func (d *processDay) merge(s processDay) {
+	if d.Apps == nil {
+		d.Apps = map[string]Bytes{}
+	}
+	if d.First.IsZero() || s.First.Before(d.First) {
+		d.First = s.First
+	}
+	if s.Last.After(d.Last) {
+		d.Last = s.Last
+	}
+	d.Samples += s.Samples
+	d.Unattributed = d.Unattributed.add(s.Unattributed)
+	for n, b := range s.Apps {
+		d.Apps[n] = d.Apps[n].add(b)
+	}
+}
+
+func appSample(now time.Time, delta Counts, proxy, direct map[string]FlowDatum) processDay {
+	d := processDay{First: now, Last: now, Samples: 1, Apps: map[string]Bytes{}}
 	d.Unattributed = d.Unattributed.add(delta[Unknown])
 	for kind, rows := range []map[string]FlowDatum{proxy, direct} {
 		var observed, credited Bytes
@@ -75,7 +100,7 @@ func (l *Ledger) recordApps(now time.Time, delta Counts, proxy, direct map[strin
 		}
 		d.Unattributed = d.Unattributed.add(delta[kind].sub(credited))
 	}
-	l.Apps[today] = d
+	return d
 }
 
 func (h processHistory) snapshot() processHistory {

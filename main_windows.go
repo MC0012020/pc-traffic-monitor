@@ -122,6 +122,7 @@ const (
 	idTop            = 102
 	idStart          = 104
 	idMenu           = 301
+	idStatistics     = 302
 	idFolder         = 105
 	idTrayOpen       = 201
 	idTrayExit       = 202
@@ -410,6 +411,7 @@ func updateView(u Update) {
 	lastRows = recent.Update(u.Rows, time.Now(), maxRecentRows)
 	renderRows(lastRows, u)
 	last = u
+	if rankings.hwnd != 0 { rankings.refresh(u) }
 	if currentDisplay == displayFloat {
 		refreshFloat()
 	}
@@ -500,6 +502,10 @@ func showSettingsMenu() {
 	menu, _, _ := user.NewProc("CreatePopupMenu").Call()
 	if menu == 0 { return }
 	defer user.NewProc("DestroyMenu").Call(menu)
+	statsLabel, _ := syscall.UTF16PtrFromString("程序流量统计")
+	user.NewProc("AppendMenuW").Call(menu, 0, idStatistics, uintptr(unsafe.Pointer(statsLabel)))
+	runtime.KeepAlive(statsLabel)
+	user.NewProc("AppendMenuW").Call(menu, 0x0800, 0, 0)
 	label, _ := syscall.UTF16PtrFromString("开机启动")
 	user.NewProc("AppendMenuW").Call(menu, startupMenuFlags(startup()), idStart, uintptr(unsafe.Pointer(label)))
 	runtime.KeepAlive(label)
@@ -521,6 +527,7 @@ func showSettingsMenu() {
 		discardMenuDismissPress(menuButton)
 	}
 	if cmd == idStart { toggleStart() }
+	if cmd == idStatistics { showRankings() }
 }
 
 func toggleStart() {
@@ -587,6 +594,9 @@ func notifyTray(op uintptr) bool {
 
 // All display changes run on the window thread. No worker or history reset.
 func changeDisplay(action displayAction) {
+	if rankings.hwnd != 0 && nextDisplay(currentDisplay, action, trayReady) != displayFull {
+		user.NewProc("DestroyWindow").Call(rankings.hwnd)
+	}
 	target := nextDisplay(currentDisplay, action, trayReady)
 	if target == displayExit {
 		if !exitRequested {

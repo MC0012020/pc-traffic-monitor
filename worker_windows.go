@@ -13,6 +13,9 @@ import (
 
 type Settings struct{}
 type Update struct {
+	History processHistory
+	Minutes minuteStore
+	SampledAt time.Time
 	Status, ProxyStatus, LocalStatus string
 	Connected, Ready, LocalReady     bool
 	Speed, Day                       Counts
@@ -233,6 +236,8 @@ func runWorker(_ <-chan Settings, updates chan Update, done <-chan struct{}, sto
 	c.start()
 	defer c.stop()
 	ledger := loadLedger(dataPath())
+	minutes := minuteStore{dir: filepath.Join(filepath.Dir(dataPath()), "minutes")}
+	defer func() { _ = minutes.save() }()
 	defer func() { _ = saveLedger(dataPath(), ledger) }()
 	api := make(chan APIResult, 32)
 	go proxyLoop(api, done)
@@ -327,8 +332,11 @@ func runWorker(_ <-chan Settings, updates chan Update, done <-chan struct{}, sto
 			delta[Direct] = local
 			delta[Unknown] = counts[Unknown].add(unclassified)
 			ledger.Add(now, delta)
+			var minuteErr error
 			if strings.Contains(etwStatus, "实时采集") || apiReady || len(proxyRows)+len(directRows) > 0 {
-				ledger.recordApps(now, delta, proxyRows, directRows)
+				sample := appSample(now, delta, proxyRows, directRows)
+				ledger.addSample(now, sample)
+				minuteErr = minutes.add(now, sample)
 			}
 			// Daily-only persistence (no month statistics).
 			for k := range ledger.Days {
@@ -358,6 +366,9 @@ func runWorker(_ <-chan Settings, updates chan Update, done <-chan struct{}, sto
 			}
 			u.Rows[Direct] = views(directRows, sec)
 			// Publish an immutable in-memory snapshot before resetting counters.
+			u.History, u.SampledAt = ledger.Apps.snapshot(), now
+			u.Minutes = minutes
+			if minuteErr != nil { u.Status += " · 分钟统计异常" }
 			if httpAPI != nil {
 				processes := make(map[string]monitorRate)
 				if u.Connected && proxySec > 0 {
@@ -373,7 +384,8 @@ func runWorker(_ <-chan Settings, updates chan Update, done <-chan struct{}, sto
 					proxyRate.Rate = &monitorRate{}
 				}
 				httpAPI.latest.Store(&monitorSample{
-					History: ledger.Apps.snapshot(),
+					History: u.History,
+					Minutes: minutes,
 					At: now,
 					Traffic: map[string]monitorTraffic{
 						"proxy": proxyRate,
@@ -391,6 +403,7 @@ func runWorker(_ <-chan Settings, updates chan Update, done <-chan struct{}, sto
 			proxyRows = map[string]FlowDatum{}
 			directRows = map[string]FlowDatum{}
 			if now.Sub(lastSave) >= 5*time.Second {
+				if e := minutes.save(); e != nil { u.Status += " · 分钟保存失败" }
 				if e := saveLedger(dataPath(), ledger); e != nil {
 					u.Status += " · 保存失败"
 				}

@@ -38,6 +38,7 @@ type monitorStatus struct {
 }
 
 type monitorSample struct {
+	Minutes   minuteStore `json:"-"`
 	History   processHistory            `json:"-"`
 	At        time.Time                 `json:"sampled_at"`
 	Traffic   map[string]monitorTraffic `json:"traffic"`
@@ -142,9 +143,13 @@ func (a *monitorHTTP) handler(host string) http.Handler {
 		switch r.URL.Path {
 		case "/api/processes/history":
 			query, err := url.ParseQuery(r.URL.RawQuery)
-			report, valid := s.History.report(s.At, query)
+			report, valid, readErr := s.Minutes.report(s.History, s.At, query)
+			if readErr != nil {
+				fail(http.StatusInternalServerError, "minute history unavailable")
+				return
+			}
 			if err != nil || !valid {
-				fail(http.StatusBadRequest, "expected start/end YYYY-MM-DD within last 90 days")
+				fail(http.StatusBadRequest, "expected start/end YYYY-MM-DD within last 90 days and optional from/to HH:MM")
 				return
 			}
 			for key, value := range report {
