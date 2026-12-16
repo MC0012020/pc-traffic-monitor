@@ -16,6 +16,7 @@ type processDay struct {
 	Last         time.Time `json:"last_sample"`
 	Samples      int
 	Apps         map[string]Bytes
+	Routes       map[string][2]uint64 `json:"routes,omitempty"`
 	Unattributed Bytes
 }
 type processHistory map[string]processDay
@@ -50,6 +51,7 @@ func (l *Ledger) addSample(now time.Time, sample processDay) {
 		d.Apps = map[string]Bytes{}
 	} else {
 		d.Apps = maps.Clone(d.Apps)
+		d.Routes = maps.Clone(d.Routes)
 	}
 	d.merge(sample)
 	l.Apps[today] = d
@@ -67,6 +69,13 @@ func (d *processDay) merge(s processDay) {
 	}
 	d.Samples += s.Samples
 	d.Unattributed = d.Unattributed.add(s.Unattributed)
+	if d.Routes == nil {
+		d.Routes = make(map[string][2]uint64)
+	}
+	for name, pair := range s.Routes {
+		old := d.Routes[name]
+		d.Routes[name] = [2]uint64{old[Proxy] + pair[Proxy], old[Direct] + pair[Direct]}
+	}
 	for n, b := range s.Apps {
 		d.Apps[n] = d.Apps[n].add(b)
 	}
@@ -74,6 +83,7 @@ func (d *processDay) merge(s processDay) {
 
 func appSample(now time.Time, delta Counts, proxy, direct map[string]FlowDatum) processDay {
 	d := processDay{First: now, Last: now, Samples: 1, Apps: map[string]Bytes{}}
+	d.Routes = make(map[string][2]uint64)
 	d.Unattributed = d.Unattributed.add(delta[Unknown])
 	for kind, rows := range []map[string]FlowDatum{proxy, direct} {
 		var observed, credited Bytes
@@ -95,6 +105,9 @@ func appSample(now time.Time, delta Counts, proxy, direct map[string]FlowDatum) 
 			}
 			if b.sum() > 0 {
 				d.Apps[name] = d.Apps[name].add(b)
+				routes := d.Routes[name]
+				routes[kind] += b.sum()
+				d.Routes[name] = routes
 				credited = credited.add(b)
 			}
 		}
@@ -108,10 +121,13 @@ func (h processHistory) snapshot() processHistory {
 }
 
 type rankedApp struct {
-	Name  string `json:"name"`
-	Down  uint64 `json:"download_bytes"`
-	Up    uint64 `json:"upload_bytes"`
-	Total uint64 `json:"total_bytes"`
+	Name        string `json:"name"`
+	Down        uint64 `json:"download_bytes"`
+	Up          uint64 `json:"upload_bytes"`
+	Total       uint64 `json:"total_bytes"`
+	ProxyBytes  uint64 `json:"proxy_bytes"`
+	DirectBytes uint64 `json:"direct_bytes"`
+	Unsplit     uint64 `json:"unsplit_bytes"`
 }
 
 func (h processHistory) report(now time.Time, q url.Values) (map[string]any, bool) {
@@ -137,32 +153,30 @@ func (h processHistory) report(now time.Time, q url.Values) (map[string]any, boo
 	if start > end || end > today || start < now.AddDate(0, 0, 1-historyDays).Format(dayLayout) {
 		return nil, false
 	}
-	totals := map[string]Bytes{}
+	var totals processDay
 	dates := []string{}
-	var first, last time.Time
-	var unknown Bytes
-	samples := 0
 	for date, d := range h {
 		if date < start || date > end {
 			continue
 		}
 		dates = append(dates, date)
-		if first.IsZero() || d.First.Before(first) {
-			first = d.First
-		}
-		if d.Last.After(last) {
-			last = d.Last
-		}
-		unknown = unknown.add(d.Unattributed)
-		samples += d.Samples
-		for name, b := range d.Apps {
-			totals[name] = totals[name].add(b)
-		}
+		totals.merge(d)
 	}
 	sort.Strings(dates)
-	rows := make([]rankedApp, 0, len(totals))
-	for name, b := range totals {
-		rows = append(rows, rankedApp{name, b.Down, b.Up, b.sum()})
+	rows := make([]rankedApp, 0, len(totals.Apps))
+	var all rankedApp
+	for name, b := range totals.Apps {
+		pair := totals.Routes[name]
+		p, d := pair[Proxy], pair[Direct]
+		if p > b.sum() || d > b.sum()-p {
+			p, d = 0, 0
+		}
+		row := rankedApp{Name: name, Down: b.Down, Up: b.Up, Total: b.sum(), ProxyBytes: p, DirectBytes: d, Unsplit: b.sum() - p - d}
+		rows = append(rows, row)
+		all.Total += row.Total
+		all.ProxyBytes += p
+		all.DirectBytes += d
+		all.Unsplit += row.Unsplit
 	}
 	sort.Slice(rows, func(i, j int) bool {
 		if rows[i].Total == rows[j].Total {
@@ -173,10 +187,11 @@ func (h processHistory) report(now time.Time, q url.Values) (map[string]any, boo
 	if len(rows) > 20 {
 		rows = rows[:20]
 	}
-	out := map[string]any{"start": start, "end": end, "sampled_dates": dates, "samples": samples, "unattributed_bytes": unknown.sum(), "processes": rows}
-	if samples > 0 {
-		out["first_sample"] = first
-		out["last_sample"] = last
+	out := map[string]any{"start": start, "end": end, "sampled_dates": dates, "samples": totals.Samples, "unattributed_bytes": totals.Unattributed.sum(), "processes": rows,
+		"proxy_bytes": all.ProxyBytes, "direct_bytes": all.DirectBytes, "unsplit_bytes": all.Unsplit}
+	if totals.Samples > 0 {
+		out["first_sample"] = totals.First
+		out["last_sample"] = totals.Last
 	}
 	return out, true
 }

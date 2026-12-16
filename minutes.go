@@ -77,6 +77,7 @@ func (s *minuteStore) add(t time.Time, sample processDay) error {
 	s.buckets = maps.Clone(s.buckets)
 	d := s.buckets[t.Minute()]
 	d.Apps = maps.Clone(d.Apps)
+	d.Routes = maps.Clone(d.Routes)
 	d.merge(sample)
 	s.buckets[t.Minute()] = d
 	return nil

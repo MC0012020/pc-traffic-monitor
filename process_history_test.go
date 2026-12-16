@@ -41,7 +41,7 @@ func TestProcessDays(t *testing.T) {
 		Processes []rankedApp
 		Samples   int
 	}
-	if w.Code != 200 || strings.Contains(w.Body.String(), "Private") || json.Unmarshal(w.Body.Bytes(), &reply) != nil || reply.Samples != 2 || len(reply.Processes) != 2 || reply.Processes[0] != (rankedApp{"b.exe", 11, 3, 14}) {
+	if w.Code != 200 || strings.Contains(w.Body.String(), "Private") || json.Unmarshal(w.Body.Bytes(), &reply) != nil || reply.Samples != 2 || len(reply.Processes) != 2 || reply.Processes[0] != (rankedApp{"b.exe", 11, 3, 14, 10, 4, 0}) {
 		t.Fatal(w.Body.String())
 	}
 	for _, s := range []string{"bad", now.AddDate(0, 0, 1).Format(dayLayout), now.AddDate(0, 0, -90).Format(dayLayout)} {
@@ -82,5 +82,34 @@ func TestAllAppsBeforeTop20(t *testing.T) {
 	top := r["processes"].([]rankedApp)
 	if len(top) != 20 || top[0].Total != 101 {
 		t.Fatal(top)
+	}
+}
+
+func TestMinuteRouteSplitAndLegacy(t *testing.T) {
+	now := time.Date(2026, 12, 16, 10, 32, 0, 0, time.Local)
+	s := minuteStore{dir: t.TempDir()}
+	old := processDay{First: now, Last: now, Samples: 1, Apps: map[string]Bytes{"app.exe": {40, 0}}}
+	if err := s.add(now, old); err != nil {
+		t.Fatal(err)
+	}
+	input := func(n uint64) map[string]FlowDatum {
+		return map[string]FlowDatum{"x": {Name: "App.exe", Bytes: Bytes{n, 1}}}
+	}
+	stamp := now.Add(time.Second)
+	sample := appSample(stamp, Counts{{9, 1}, {49, 1}}, input(9), input(49))
+	if err := s.add(stamp, sample); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.save(); err != nil {
+		t.Fatal(err)
+	}
+	saved := minuteStore{dir: s.dir}
+	report, ok, err := saved.report(nil, stamp, url.Values{"from": {"10:00"}, "to": {"11:00"}})
+	if !ok || err != nil {
+		t.Fatal(err)
+	}
+	got := report["processes"].([]rankedApp)[0]
+	if got.ProxyBytes != 10 || got.DirectBytes != 50 || got.Unsplit != 40 || got.Total != 100 || report["unsplit_bytes"] != uint64(40) {
+		t.Fatal(report)
 	}
 }

@@ -2,7 +2,7 @@
 
 ![Windows](https://img.shields.io/badge/Windows-10%20%2F%2011%20x64-0078D4)
 ![Go](https://img.shields.io/badge/Go-1.23-00ADD8)
-![Release](https://img.shields.io/badge/Release-V3.13.28-blue)
+![Release](https://img.shields.io/badge/Release-V3.13.29-blue)
 
 轻量级 Windows 网络流量监控工具。橙色显示 Clash 代理流量，绿色显示本地流量。无需安装运行库；Clash 不运行时也可监控本地流量。
 
@@ -10,9 +10,13 @@
 
 [前往 Releases 下载](https://github.com/MC0012020/pc-traffic-monitor/releases)
 
-下载 `PcTrafficMonitor_V3.13.28_Portable.zip`，解压后双击 `PcTrafficMonitor_V3.13.28.exe`，允许管理员权限（ETW 采集需要）。也可以直接下载 EXE。升级前从托盘退出旧版。旧版可通过原有更新按钮升级，今日统计保留。界面、更新提示、Release 标题和正式发布包使用完整版本号，与 VERSION 一致；保留旧版兼容文件名。当前版本为未签名预发布，可能出现 Windows SmartScreen 提示，请先核对 SHA256。
+下载 `PcTrafficMonitor_V3.13.29_Portable.zip`，解压后双击 `PcTrafficMonitor_V3.13.29.exe`，允许管理员权限（ETW 采集需要）。也可以直接下载 EXE。升级前从托盘退出旧版。旧版可通过原有更新按钮升级，今日统计保留。界面、更新提示、Release 标题和正式发布包使用完整版本号，与 VERSION 一致；保留旧版兼容文件名。当前版本为未签名预发布，可能出现 Windows SmartScreen 提示，请先核对 SHA256。
 
 ## 程序流量统计
+
+程序流量统计沿用主窗口配色，橙色表示代理、绿色表示本地。按程序分别显示两类流量和占比，顶部汇总所有已识别程序，列表按总量显示前 20 名。占比分母为所选时段该程序的下载加上传。旧版程序累计归入灰色未拆分，未能识别程序的字节另列未归属。
+
+V3.13.29 起，历史接口的各程序及汇总返回 proxy_bytes、direct_bytes 和 unsplit_bytes。
 
 新增「菜单 → 程序流量统计」，默认显示今天的累计排名，支持昨天、近 7/30/90 天、单小时与自选起止日期和时间。
 
