@@ -12,7 +12,7 @@ func TestMinuteRanges(t *testing.T) {
 	day := time.Date(2026, 12, 16, 0, 0, 0, 0, time.Local)
 	add := func(min int, amount uint64) {
 		stamp := day.Add(time.Duration(min) * time.Minute)
-		v := processDay{First: stamp, Last: stamp, Samples: 1, Apps: map[string]Bytes{"example.exe": {amount, 0}}}
+		v := processDay{First: stamp, Last: stamp, Samples: 1, Apps: map[string]Bytes{"example.exe": {amount, 0}}, Routes: map[string][2]uint64{"example.exe": {amount, 0}}}
 		l.addSample(stamp, v)
 		if err := s.add(stamp, v); err != nil {
 			t.Fatal(err)

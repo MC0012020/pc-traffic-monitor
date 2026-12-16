@@ -27,7 +27,7 @@ func TestProcessDays(t *testing.T) {
 	snap := l.Apps.snapshot()
 	l.recordApps(now, Counts{{9, 1}}, proxy, nil)
 	r, ok := snap.report(now, url.Values{})
-	if !ok || r["processes"].([]rankedApp)[0].Name != "a.exe" || r["unattributed_bytes"] != uint64(3) {
+	if !ok || r["processes"].([]rankedApp)[0].Name != "a.exe" {
 		t.Fatal(r)
 	}
 	a := &monitorHTTP{}
@@ -41,7 +41,7 @@ func TestProcessDays(t *testing.T) {
 		Processes []rankedApp
 		Samples   int
 	}
-	if w.Code != 200 || strings.Contains(w.Body.String(), "Private") || json.Unmarshal(w.Body.Bytes(), &reply) != nil || reply.Samples != 2 || len(reply.Processes) != 2 || reply.Processes[0] != (rankedApp{"b.exe", 11, 3, 14, 10, 4, 0}) {
+	if w.Code != 200 || strings.Contains(w.Body.String(), "Private") || json.Unmarshal(w.Body.Bytes(), &reply) != nil || reply.Samples != 2 || len(reply.Processes) != 2 || reply.Processes[0] != (rankedApp{"b.exe", 11, 3, 14, 10, 4}) {
 		t.Fatal(w.Body.String())
 	}
 	for _, s := range []string{"bad", now.AddDate(0, 0, 1).Format(dayLayout), now.AddDate(0, 0, -90).Format(dayLayout)} {
@@ -59,7 +59,7 @@ func TestHistoryMissingAndUnknown(t *testing.T) {
 	l := Ledger{}
 	l.recordApps(now, Counts{{5, 0}, {3, 0}}, map[string]FlowDatum{"a": {Name: "未知程序", Bytes: Bytes{5, 0}}}, nil)
 	r, _ := l.Apps.report(now, nil)
-	if r["unattributed_bytes"] != uint64(8) || len(r["processes"].([]rankedApp)) != 0 {
+	if len(r["processes"].([]rankedApp)) != 0 {
 		t.Fatal(r)
 	}
 	yesterday := now.AddDate(0, 0, -1).Format(dayLayout)
@@ -89,9 +89,12 @@ func TestMinuteRouteSplitAndLegacy(t *testing.T) {
 	now := time.Date(2026, 12, 16, 10, 32, 0, 0, time.Local)
 	s := minuteStore{dir: t.TempDir()}
 	old := processDay{First: now, Last: now, Samples: 1, Apps: map[string]Bytes{"app.exe": {40, 0}}}
-	if err := s.add(now, old); err != nil {
+	s.key = now.Format(hourLayout)
+	s.buckets = map[int]processDay{now.Minute(): old}
+	if err := s.save(); err != nil {
 		t.Fatal(err)
 	}
+	s = minuteStore{dir: s.dir}
 	input := func(n uint64) map[string]FlowDatum {
 		return map[string]FlowDatum{"x": {Name: "App.exe", Bytes: Bytes{n, 1}}}
 	}
@@ -109,7 +112,39 @@ func TestMinuteRouteSplitAndLegacy(t *testing.T) {
 		t.Fatal(err)
 	}
 	got := report["processes"].([]rankedApp)[0]
-	if got.ProxyBytes != 10 || got.DirectBytes != 50 || got.Unsplit != 40 || got.Total != 100 || report["unsplit_bytes"] != uint64(40) {
+	if got.ProxyBytes != 10 || got.DirectBytes != 50 || got.Total != 60 || got.Down != 58 || got.Up != 2 {
 		t.Fatal(report)
+	}
+}
+
+func TestRebuildMixedDays(t *testing.T) {
+	now := time.Date(2026, 12, 16, 11, 5, 0, 0, time.Local)
+	s := minuteStore{dir: t.TempDir()}
+	l := Ledger{}
+	old := processDay{First: now.Add(-time.Hour), Last: now.Add(-time.Hour), Samples: 1, Apps: map[string]Bytes{"mixed.exe": {30, 0}, "old.exe": {5, 0}}}
+	l.addSample(old.First, old)
+	if err := s.add(old.First, old); err != nil {
+		t.Fatal(err)
+	}
+	sample := appSample(now, Counts{{6, 4}, {3, 7}}, map[string]FlowDatum{"a": {Name: "mixed.exe", Bytes: Bytes{6, 4}}}, map[string]FlowDatum{"a": {Name: "mixed.exe", Bytes: Bytes{3, 7}}})
+	l.addSample(now, sample)
+	if err := s.add(now, sample); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.save(); err != nil {
+		t.Fatal(err)
+	}
+	store := minuteStore{dir: s.dir}
+	store.rebuildMixedDays(l.Apps)
+	store.rebuildMixedDays(l.Apps)
+	for _, q := range []url.Values{nil, {"from": {"09:00"}, "to": {"12:00"}}} {
+		r, ok, err := store.report(l.Apps, now, q)
+		if !ok || err != nil || r["samples"] != 1 || r["proxy_bytes"] != uint64(10) || r["direct_bytes"] != uint64(10) {
+			t.Fatal(r, err)
+		}
+		rows := r["processes"].([]rankedApp)
+		if len(rows) != 1 || rows[0].Down != 9 || rows[0].Up != 11 || rows[0].Total != 20 {
+			t.Fatal(rows)
+		}
 	}
 }

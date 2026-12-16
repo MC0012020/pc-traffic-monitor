@@ -12,14 +12,36 @@ const historyDays = 90
 const dayLayout = "2006-01-02"
 
 type processDay struct {
-	First        time.Time `json:"first_sample"`
-	Last         time.Time `json:"last_sample"`
-	Samples      int
-	Apps         map[string]Bytes
-	Routes       map[string][2]uint64 `json:"routes,omitempty"`
-	Unattributed Bytes
+	First   time.Time `json:"first_sample"`
+	Last    time.Time `json:"last_sample"`
+	Samples int
+	Apps    map[string]Bytes
+	Routes  map[string][2]uint64 `json:"routes,omitempty"`
 }
 type processHistory map[string]processDay
+
+func classified(b Bytes, pair [2]uint64) bool {
+	return b.sum() > 0 && pair[Proxy] <= b.sum() && pair[Direct] == b.sum()-pair[Proxy]
+}
+
+// Filter before aggregation so old records cannot contaminate newer samples.
+func (d *processDay) filterRoutes() bool {
+	changed := false
+	for name, b := range d.Apps {
+		if !classified(b, d.Routes[name]) {
+			delete(d.Apps, name)
+			delete(d.Routes, name)
+			changed = true
+		}
+	}
+	for name := range d.Routes {
+		if _, ok := d.Apps[name]; !ok {
+			delete(d.Routes, name)
+			changed = true
+		}
+	}
+	return changed
+}
 
 func appName(name string) string {
 	name = strings.ReplaceAll(name, "\\", "/")
@@ -68,7 +90,7 @@ func (d *processDay) merge(s processDay) {
 		d.Last = s.Last
 	}
 	d.Samples += s.Samples
-	d.Unattributed = d.Unattributed.add(s.Unattributed)
+
 	if d.Routes == nil {
 		d.Routes = make(map[string][2]uint64)
 	}
@@ -84,9 +106,9 @@ func (d *processDay) merge(s processDay) {
 func appSample(now time.Time, delta Counts, proxy, direct map[string]FlowDatum) processDay {
 	d := processDay{First: now, Last: now, Samples: 1, Apps: map[string]Bytes{}}
 	d.Routes = make(map[string][2]uint64)
-	d.Unattributed = d.Unattributed.add(delta[Unknown])
+
 	for kind, rows := range []map[string]FlowDatum{proxy, direct} {
-		var observed, credited Bytes
+		var observed Bytes
 		for _, v := range rows {
 			observed = observed.add(v.Bytes)
 		}
@@ -108,10 +130,10 @@ func appSample(now time.Time, delta Counts, proxy, direct map[string]FlowDatum) 
 				routes := d.Routes[name]
 				routes[kind] += b.sum()
 				d.Routes[name] = routes
-				credited = credited.add(b)
+
 			}
 		}
-		d.Unattributed = d.Unattributed.add(delta[kind].sub(credited))
+
 	}
 	return d
 }
@@ -127,7 +149,6 @@ type rankedApp struct {
 	Total       uint64 `json:"total_bytes"`
 	ProxyBytes  uint64 `json:"proxy_bytes"`
 	DirectBytes uint64 `json:"direct_bytes"`
-	Unsplit     uint64 `json:"unsplit_bytes"`
 }
 
 func (h processHistory) report(now time.Time, q url.Values) (map[string]any, bool) {
@@ -168,15 +189,15 @@ func (h processHistory) report(now time.Time, q url.Values) (map[string]any, boo
 	for name, b := range totals.Apps {
 		pair := totals.Routes[name]
 		p, d := pair[Proxy], pair[Direct]
-		if p > b.sum() || d > b.sum()-p {
-			p, d = 0, 0
+		if !classified(b, pair) {
+			continue
 		}
-		row := rankedApp{Name: name, Down: b.Down, Up: b.Up, Total: b.sum(), ProxyBytes: p, DirectBytes: d, Unsplit: b.sum() - p - d}
+		row := rankedApp{Name: name, Down: b.Down, Up: b.Up, Total: b.sum(), ProxyBytes: p, DirectBytes: d}
 		rows = append(rows, row)
 		all.Total += row.Total
 		all.ProxyBytes += p
 		all.DirectBytes += d
-		all.Unsplit += row.Unsplit
+
 	}
 	sort.Slice(rows, func(i, j int) bool {
 		if rows[i].Total == rows[j].Total {
@@ -187,8 +208,8 @@ func (h processHistory) report(now time.Time, q url.Values) (map[string]any, boo
 	if len(rows) > 20 {
 		rows = rows[:20]
 	}
-	out := map[string]any{"start": start, "end": end, "sampled_dates": dates, "samples": totals.Samples, "unattributed_bytes": totals.Unattributed.sum(), "processes": rows,
-		"proxy_bytes": all.ProxyBytes, "direct_bytes": all.DirectBytes, "unsplit_bytes": all.Unsplit}
+	out := map[string]any{"start": start, "end": end, "sampled_dates": dates, "samples": totals.Samples, "processes": rows,
+		"proxy_bytes": all.ProxyBytes, "direct_bytes": all.DirectBytes}
 	if totals.Samples > 0 {
 		out["first_sample"] = totals.First
 		out["last_sample"] = totals.Last

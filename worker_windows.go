@@ -237,6 +237,7 @@ func runWorker(_ <-chan Settings, updates chan Update, done <-chan struct{}, sto
 	defer c.stop()
 	ledger := loadLedger(dataPath())
 	minutes := minuteStore{dir: filepath.Join(filepath.Dir(dataPath()), "minutes")}
+	minutes.rebuildMixedDays(ledger.Apps)
 	defer func() { _ = minutes.save() }()
 	defer func() { _ = saveLedger(dataPath(), ledger) }()
 	api := make(chan APIResult, 32)

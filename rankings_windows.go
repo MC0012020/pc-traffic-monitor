@@ -164,7 +164,7 @@ func showRankings() {
 		send.Call(v.list, 0x1061, uintptr(i), uintptr(unsafe.Pointer(&col)))
 		runtime.KeepAlive(p)
 	}
-	note := child("STATIC", "前 20 名    ·    占比按各程序总流量计算    ·    未拆分为旧版记录    ·    仅统计采样时段，区间不含结束时刻", 0x200, 0, 16, 605, 928, 34)
+	note := child("STATIC", "前 20 名    ·    仅统计已识别程序的代理与本地流量    ·    仅统计采样时段，区间不含结束时刻", 0x200, 0, 16, 605, 928, 34)
 	send.Call(note, wmSetFont, v.small, 1)
 	v.refresh(last)
 	showWindow.Call(v.hwnd, 5)
@@ -231,8 +231,8 @@ func (v *rankView) refresh(u Update) {
 		line = "无法读取分钟记录"
 	} else if valid {
 		rows = r["processes"].([]rankedApp)
-		v.totals = rankedApp{ProxyBytes: r["proxy_bytes"].(uint64), DirectBytes: r["direct_bytes"].(uint64), Unsplit: r["unsplit_bytes"].(uint64)}
-		v.totals.Total = v.totals.ProxyBytes + v.totals.DirectBytes + v.totals.Unsplit
+		v.totals = rankedApp{ProxyBytes: r["proxy_bytes"].(uint64), DirectBytes: r["direct_bytes"].(uint64)}
+		v.totals.Total = v.totals.ProxyBytes + v.totals.DirectBytes
 		line = fmt.Sprintf("%s %s  —  %s %s", r["start"], q.Get("from"), r["end"], q.Get("to"))
 		if r["start"] == r["end"] {
 			line = r["start"].(string)
@@ -241,9 +241,9 @@ func (v *rankView) refresh(u Update) {
 			}
 		}
 		if r["samples"].(int) == 0 {
-			line += "    ·    暂无采样，无法还原升级前的明细"
+			line += "    ·    暂无有效采样"
 		} else {
-			line += fmt.Sprintf("    ·    有采样 %d 天    ·    未归属 %s", len(r["sampled_dates"].([]string)), human(float64(r["unattributed_bytes"].(uint64))))
+			line += fmt.Sprintf("    ·    有采样 %d 天", len(r["sampled_dates"].([]string)))
 			if len(rows) == 0 {
 				line += "    ·    无程序流量"
 			}

@@ -33,7 +33,40 @@ func (s minuteStore) read(key string) (map[int]processDay, error) {
 	if err = json.Unmarshal(b, &m); err != nil || m == nil {
 		return nil, errors.New("invalid minute history")
 	}
+	for i, d := range m {
+		if d.filterRoutes() && len(d.Apps) == 0 {
+			delete(m, i)
+		}
+	}
 	return m, nil
+}
+
+// Rebuild mixed days from valid minutes once, before publishing any snapshots.
+func (s minuteStore) rebuildMixedDays(h processHistory) {
+	for date, day := range h {
+		if _, err := time.Parse(dayLayout, date); err != nil {
+			delete(h, date)
+			continue
+		}
+		if !day.filterRoutes() {
+			continue
+		}
+		var clean processDay
+		for hour := 0; hour < 24; hour++ {
+			buckets, err := s.read(fmt.Sprintf("%s-%02d", date, hour))
+			if err != nil {
+				continue
+			}
+			for _, m := range buckets {
+				clean.merge(m)
+			}
+		}
+		if clean.Samples > 0 {
+			h[date] = clean
+		} else if len(day.Apps) == 0 {
+			delete(h, date)
+		}
+	}
 }
 
 func (s minuteStore) save() error {

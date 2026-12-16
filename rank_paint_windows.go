@@ -5,8 +5,8 @@ import (
 	"unsafe"
 )
 
-var rankTitles = []string{"排名", "程序名称", "代理 / 占比", "本地 / 占比", "未拆分", "下载", "上传", "合计 ↓"}
-var rankWidths = []int{52, 165, 150, 150, 94, 94, 94, 103}
+var rankTitles = []string{"排名", "程序名称", "代理 / 占比", "本地 / 占比", "下载", "上传", "合计 ↓"}
+var rankWidths = []int{52, 229, 165, 165, 94, 94, 103}
 
 func share(n, total uint64) string {
 	if total == 0 {
@@ -29,18 +29,14 @@ func share(n, total uint64) string {
 }
 
 func routeValue(n uint64, b rankedApp) string {
-	if b.Total == b.Unsplit {
+	if b.Total == 0 {
 		return "—"
 	}
 	return human(float64(n)) + "  " + share(n, b.Total)
 }
 
 func rankCells(i int, b rankedApp) []string {
-	unsplit := "—"
-	if b.Unsplit > 0 {
-		unsplit = human(float64(b.Unsplit))
-	}
-	return []string{fmt.Sprint(i + 1), b.Name, routeValue(b.ProxyBytes, b), routeValue(b.DirectBytes, b), unsplit, human(float64(b.Down)), human(float64(b.Up)), human(float64(b.Total))}
+	return []string{fmt.Sprint(i + 1), b.Name, routeValue(b.ProxyBytes, b), routeValue(b.DirectBytes, b), human(float64(b.Down)), human(float64(b.Up)), human(float64(b.Total))}
 }
 
 func (v *rankView) px(n int) int32 { return int32(floatScaled(n, v.scale)) }
@@ -78,16 +74,13 @@ func (v *rankView) drawControl(d *drawItem) bool {
 			c := []uintptr{orange, green, dark}[i]
 			n := []uint64{b.ProxyBytes, b.DirectBytes, b.Total}[i]
 			detail := share(n, b.Total)
-			if b.Unsplit == b.Total {
-				detail = "—"
-			}
 			if i == 2 {
-				detail = "未拆分 " + human(float64(b.Unsplit))
+				detail = ""
 			}
 			drawLabel(dc, label, rect32{x, v.px(9), x + v.px(130), v.px(36)}, v.bold, c, 0)
 			drawLabel(dc, detail, rect32{x + v.px(130), v.px(9), x + v.px(264), v.px(36)}, v.small, muted, 2)
 			amount := human(float64(n))
-			if b.Total == 0 || i < 2 && b.Unsplit == b.Total {
+			if b.Total == 0 {
 				amount = "—"
 			}
 			drawLabel(dc, amount, rect32{x, v.px(35), x + v.px(267), v.px(76)}, v.number, c, 0)
@@ -126,10 +119,10 @@ func (v *rankView) cells(dc uintptr, r rect32, values []string, header bool) {
 		if i == 1 {
 			a = 0
 		}
-		if i >= 4 && i <= 6 {
+		if i >= 4 && i <= 5 {
 			c = muted
 		}
-		if i == 7 {
+		if i == 6 {
 			f = v.bold
 		}
 		if header {
@@ -174,6 +167,6 @@ func (v *rankView) drawRow(d *lvCustomDraw) bool {
 	fill(dc, r, bg)
 	b := v.rows[i]
 	v.cells(dc, r, rankCells(i, b), false)
-	v.bar(dc, rect32{v.px(59), r.B - v.px(7), v.px(198), r.B - v.px(4)}, b)
+	v.bar(dc, rect32{v.px(59), r.B - v.px(7), v.px(262), r.B - v.px(4)}, b)
 	return true
 }
