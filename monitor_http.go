@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"net"
 	"net/http"
+	"net/url"
 	"sort"
 	"strings"
 	"sync/atomic"
@@ -37,6 +38,7 @@ type monitorStatus struct {
 }
 
 type monitorSample struct {
+	History   processHistory            `json:"-"`
 	At        time.Time                 `json:"sampled_at"`
 	Traffic   map[string]monitorTraffic `json:"traffic"`
 	Processes []monitorProcess          `json:"processes"`
@@ -123,7 +125,7 @@ func (a *monitorHTTP) handler(host string) http.Handler {
 			fail(http.StatusMethodNotAllowed, "GET only")
 			return
 		}
-		if r.URL.Path != "/api/traffic" && r.URL.Path != "/api/processes" && r.URL.Path != "/api/status" {
+		if r.URL.Path != "/api/traffic" && r.URL.Path != "/api/processes" && r.URL.Path != "/api/status" && r.URL.Path != "/api/processes/history" {
 			fail(http.StatusNotFound, "unknown endpoint")
 			return
 		}
@@ -138,6 +140,16 @@ func (a *monitorHTTP) handler(host string) http.Handler {
 		}
 		out := map[string]any{"ok": true, "sampled_at": s.At, "date": s.At.Format("2006-01-02"), "status": s.Status}
 		switch r.URL.Path {
+		case "/api/processes/history":
+			query, err := url.ParseQuery(r.URL.RawQuery)
+			report, valid := s.History.report(s.At, query)
+			if err != nil || !valid {
+				fail(http.StatusBadRequest, "expected start/end YYYY-MM-DD within last 90 days")
+				return
+			}
+			for key, value := range report {
+				out[key] = value
+			}
 		case "/api/traffic":
 			out["traffic"] = s.Traffic
 		case "/api/processes":

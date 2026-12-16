@@ -327,6 +327,9 @@ func runWorker(_ <-chan Settings, updates chan Update, done <-chan struct{}, sto
 			delta[Direct] = local
 			delta[Unknown] = counts[Unknown].add(unclassified)
 			ledger.Add(now, delta)
+			if strings.Contains(etwStatus, "实时采集") || apiReady || len(proxyRows)+len(directRows) > 0 {
+				ledger.recordApps(now, delta, proxyRows, directRows)
+			}
 			// Daily-only persistence (no month statistics).
 			for k := range ledger.Days {
 				if k != now.Format("2006-01-02") {
@@ -370,6 +373,7 @@ func runWorker(_ <-chan Settings, updates chan Update, done <-chan struct{}, sto
 					proxyRate.Rate = &monitorRate{}
 				}
 				httpAPI.latest.Store(&monitorSample{
+					History: ledger.Apps.snapshot(),
 					At: now,
 					Traffic: map[string]monitorTraffic{
 						"proxy": proxyRate,

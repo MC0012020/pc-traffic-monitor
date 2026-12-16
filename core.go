@@ -176,6 +176,7 @@ func (t *Tracker) Step(s Snapshot, now time.Time, source string) (Counts, []Acti
 }
 
 type Ledger struct {
+	Apps    processHistory `json:"process_days,omitempty"`
 	Days    map[string]Counts `json:"days"`
 	QuotaGB float64           `json:"quotaGB"`
 }

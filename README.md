@@ -2,7 +2,7 @@
 
 ![Windows](https://img.shields.io/badge/Windows-10%20%2F%2011%20x64-0078D4)
 ![Go](https://img.shields.io/badge/Go-1.23-00ADD8)
-![Release](https://img.shields.io/badge/Release-V3.13.26-blue)
+![Release](https://img.shields.io/badge/Release-V3.13.27-blue)
 
 轻量级 Windows 网络流量监控工具。橙色显示 Clash 代理流量，绿色显示本地流量。无需安装运行库；Clash 不运行时也可监控本地流量。
 
@@ -10,7 +10,7 @@
 
 [前往 Releases 下载](https://github.com/MC0012020/pc-traffic-monitor/releases)
 
-下载 `PcTrafficMonitor_V3.13.26_Portable.zip`，解压后双击 `PcTrafficMonitor_V3.13.26.exe`，允许管理员权限（ETW 采集需要）。也可以直接下载 EXE。升级前从托盘退出旧版。旧版可通过原有更新按钮升级，今日统计保留。界面、更新提示、Release 标题和正式发布包使用完整版本号，与 VERSION 一致；保留旧版兼容文件名。当前版本为未签名预发布，可能出现 Windows SmartScreen 提示，请先核对 SHA256。
+下载 `PcTrafficMonitor_V3.13.27_Portable.zip`，解压后双击 `PcTrafficMonitor_V3.13.27.exe`，允许管理员权限（ETW 采集需要）。也可以直接下载 EXE。升级前从托盘退出旧版。旧版可通过原有更新按钮升级，今日统计保留。界面、更新提示、Release 标题和正式发布包使用完整版本号，与 VERSION 一致；保留旧版兼容文件名。当前版本为未签名预发布，可能出现 Windows SmartScreen 提示，请先核对 SHA256。
 
 ## 功能与操作
 
@@ -37,6 +37,7 @@
 程序启动后监听 `127.0.0.1:18765`，每秒采集后发布内存快照，不读取 daily.json。仅接受 GET，请求头必须包含 `X-PcTrafficMonitor-Client: local`。不允许浏览器跨域访问；本机其他进程仍可读取，非身份认证机制。端口被占用时不影响采集，状态栏提示 API 启动失败。
 
 - `/api/traffic`：代理、直连、未归类的上传下载速率（download_bps/upload_bps 单位均为字节/秒）及今日累计字节；不可用的速率为 null。
+- `/api/processes/history?start=YYYY-MM-DD&end=YYYY-MM-DD`：含首尾的区间累计，默认今天，限最近 90 天。按程序文件名合并，下载、上传、合计字节按合计排名前 20。sampled_dates 为有采样的日期，samples 为采样次数，first_sample、last_sample 标明首末采样，不能视为全天覆盖。unattributed_bytes 为无法归属的字节。与今日全机统计共用 daily.json，不保存路径和目标地址。
 - `/api/processes`：最新采样期内按总速率排序的前20个程序（按名称合并），仅程序名及上下行速率，不包含路径、目标地址或密钥。采集异常时可能不完整，以 status 为准。
 - `/api/status`：ETW 采集状态、代理核心运行与接口连接状态、丢失事件、容量超限状态。
 
